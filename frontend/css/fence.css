@@ -419,6 +419,8 @@ button, input, select, textarea {
 .stats-row { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; font-size: 14px; }
 .reason-board { display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin-bottom: 12px; }
 .reject-line { color: var(--rust); }
+.trailing-trace { margin-top: 10px; padding: 10px; border: 1px dashed var(--rust); background: rgba(120, 40, 20, 0.18); }
+.trailing-trace .json-block { margin: 6px 0 0; max-height: 96px; }
 .wide-note { grid-column: 1 / -1; }
 .perf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
 .perf-card {

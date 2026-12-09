@@ -1,5 +1,8 @@
 from backend.bytefence.cut_registry import MODULES, all_cuts
 
+# 已落地切口：不再返回 pending 空桩，由各自专项测试覆盖
+IMPLEMENTED_CUTS = {8}
+
 
 def test_fifteen_cuts_registered():
     book = all_cuts()
@@ -10,6 +13,8 @@ def test_fifteen_cuts_registered():
 def test_each_cut_pending(authed):
     client, headers = authed
     for mod in MODULES:
+        if mod.CUT_NO in IMPLEMENTED_CUTS:
+            continue
         if mod.CUT_NO == 15:
             response = client.post(mod.PATH, headers=headers, json={})
         elif mod.CUT_NO == 10:

@@ -219,7 +219,17 @@ if (!window.Vue) {
             body,
             token: needAuth ? this.token : undefined,
           });
-          this.pendingText = res.detail || "切口待写";
+          if (cut.cut === 8) {
+            const tail = res.trailing
+              ? `，尾巴 ${res.trailing.len}B @${res.trailing.offset}（${res.trailing.hex_preview}）`
+              : "";
+            this.pendingText =
+              `${res.detail}｜正式册 ${res.official_before}→${res.official_after}（净增 ${res.official_net_added}）` +
+              tail;
+            await this.loadSession(this.sessionCode);
+          } else {
+            this.pendingText = res.detail || "切口待写";
+          }
         } catch (err) {
           this.error = err.message;
         }

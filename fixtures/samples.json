@@ -47,5 +47,12 @@
     "kind": "stress",
     "note": "0x0004 + 0x0005 组合",
     "hex_preview": ""
+  },
+  {
+    "sample_code": "SMP-TRAIL-08",
+    "title": "合法帧后尾随垃圾",
+    "kind": "malformed",
+    "note": "合法 BF02 帧后附加 6 字节垃圾 DEADBEEFCAFE，须整包拒吞、正式册零净增",
+    "hex_preview": "42463032010001000000707b227265636f72645f6964223a225245432d545241494c2d3038222c227469746c65223a22e5b0bee99a8fe59e83e59cbee5a48de78eb0e5b8a7222c22626f6479223a22e59088e6b395e5b8a7e69cace4bd93efbc8ce5b8a7e5908ee58fa6e99a84e59e83e59cbee5ad97e88a82227ddeadbeefcafe"
   }
 ]

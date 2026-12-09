@@ -1,9 +1,23 @@
 """样本字节缓冲、解码预览与正式记录写入。"""
 
 from backend.bytefence.clock import now_text
-from backend.bytefence.codec.frame import decode_container, decode_stream
+from backend.bytefence.codec.frame import (
+    TRAILING_REASON,
+    decode_container,
+    decode_stream,
+)
 from backend.bytefence.db import one
 from backend.bytefence.lookup import normalize_stream_id, require_session
+
+
+def count_official(conn, session_code: str) -> int:
+    """正式册点数基线：统计某会话当前正式行数。"""
+    row = one(
+        conn,
+        "SELECT COUNT(*) AS c FROM official_records WHERE session_code = ?",
+        (session_code,),
+    )
+    return int(row["c"] or 0)
 
 
 def _load_buffer(conn, session_code: str, stream_id: str) -> bytes:
@@ -129,6 +143,61 @@ def one_shot_ingest(conn, session_code: str, raw: bytes) -> dict:
         }
     ids = _write_records(conn, session_code, parsed, "oneshot")
     return {"ok": True, "official_ids": ids, "records": parsed.records, "version": parsed.version}
+
+
+def guard_trailing_garbage(conn, session_code: str, raw: bytes, *, stream_id: str = "cut-08") -> dict:
+    """甲路径守卫：合法帧后尾随垃圾一律整包拒吞。
+
+    口径（与乙路径互斥，本班只走甲路径）：
+    - 严格解析（allow_trailing=False），尾随垃圾命中 ``TRAILING_REASON``；
+    - 命中即写拒收日志 + 隔离草稿，**绝不调用 _write_records**；
+    - 返回正式册前后点数，须满足净增为 0，并附可读尾随诊断。
+    """
+    require_session(conn, session_code)
+    before = count_official(conn, session_code)
+    parsed = decode_container(raw, allow_trailing=False)
+    from backend.bytefence.codec.frame import DecodeReject, _trailing_diag
+
+    if not isinstance(parsed, DecodeReject):
+        # 干净帧：守卫放行但不代写入册（写入仍归主链路 oneshot/chunk），
+        # 保证切口动作本身对正式册零副作用。
+        return {
+            "path": "A-reject",
+            "trailing_garbage": False,
+            "swallowed": False,
+            "wrote": False,
+            "rejected": False,
+            "official_before": before,
+            "official_after": before,
+            "official_net_added": 0,
+            "frame_consumed": parsed.raw_len,
+            "records_seen": len(parsed.records),
+            "reason": None,
+        }
+
+    reason = parsed.reason
+    _log_reject(conn, session_code, stream_id, reason, parsed.byte_len)
+    isolated_id = _isolate(conn, session_code, reason, raw)
+    after = count_official(conn, session_code)
+    result = {
+        "path": "A-reject",
+        "trailing_garbage": reason == TRAILING_REASON,
+        "swallowed": False,
+        "wrote": False,
+        "rejected": True,
+        "official_before": before,
+        "official_after": after,
+        "official_net_added": after - before,
+        "reason": reason,
+        "byte_len": parsed.byte_len,
+        "reject_trace": {
+            "ingest_rejects_reason": reason,
+            "isolated_draft_id": isolated_id,
+        },
+    }
+    if reason == TRAILING_REASON:
+        result["trailing"] = _trailing_diag(raw, parsed.at_offset)
+    return result
 
 
 def buffer_state(conn, session_code: str | None = None) -> list[dict]:

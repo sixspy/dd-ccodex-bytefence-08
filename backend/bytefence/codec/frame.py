@@ -36,6 +36,8 @@ PARTIAL_REASONS = frozenset(
     {"数据过短", "标签或长度截断", "声明长度超出缓冲"},
 )
 
+TRAILING_REASON = "帧后仍有尾随字节"
+
 
 @dataclass
 class TlvNode:
@@ -270,9 +272,18 @@ def decode_container(
         strict_crc=strict_crc,
     )
     if err:
+        # 已完整解析出至少一个 TLV、缓冲却仍有残余字节时，残余部分属于
+        # 「合法帧后尾随垃圾」：解析器会把残字节误当下一 TLV 头（长度谎称/
+        # 标签截断），严格模式下统一改判尾随垃圾，禁止把尾巴当合法 TLV 吞并。
+        # 宽容模式（allow_trailing=True，仅内部诊断/嵌套解析）保留原始原因；
+        # 一个 TLV 都没成形（首 TLV 即截断）也保留原始畸形原因。
+        if not allow_trailing and nodes and consumed < len(body):
+            return DecodeReject(
+                TRAILING_REASON, len(data), at_offset=HEADER_LEN + consumed
+            )
         return DecodeReject(err, len(data), at_offset=HEADER_LEN + consumed)
     if not allow_trailing and consumed < len(body):
-        return DecodeReject("帧后仍有尾随字节", len(data), at_offset=HEADER_LEN + consumed)
+        return DecodeReject(TRAILING_REASON, len(data), at_offset=HEADER_LEN + consumed)
     records: list[dict[str, Any]] = []
     _collect_records(nodes, records)
     return DecodeOk(
@@ -285,15 +296,36 @@ def decode_container(
 
 
 def preview_tree(data: bytes) -> dict[str, Any]:
-    parsed = decode_container(data, allow_trailing=True)
+    """严格预览：合法帧后若拖有垃圾字节，必须拒显为合法 TLV 扩展。
+
+    甲路径（拒吞）口径——预览永远以 ``allow_trailing=False`` 解析，
+    尾随字节只会出现在 trailing_* 诊断字段里，不会进入 tree/records。
+    """
+    parsed = decode_container(data, allow_trailing=False)
     if isinstance(parsed, DecodeReject):
-        return {"ok": False, "reason": parsed.reason, "byte_len": parsed.byte_len}
+        result = {"ok": False, "reason": parsed.reason, "byte_len": parsed.byte_len}
+        if parsed.reason == TRAILING_REASON:
+            result["trailing"] = _trailing_diag(data, parsed.at_offset)
+        return result
     return {
         "ok": True,
         "version": parsed.version,
         "tlv_count": len(parsed.nodes),
         "records": parsed.records,
         "tree": [_tree_dict(n) for n in parsed.nodes],
+    }
+
+
+def _trailing_diag(data: bytes, at_offset: int) -> dict[str, Any]:
+    """构造帧后尾随垃圾的可读诊断（偏移、长度、hex 预览截断到 64 字节）。"""
+    offset = max(HEADER_LEN, min(at_offset, len(data)))
+    tail = data[offset:]
+    preview = tail[:64].hex()
+    return {
+        "offset": offset,
+        "len": len(tail),
+        "hex_preview": preview,
+        "truncated": len(tail) > 64,
     }
 
 

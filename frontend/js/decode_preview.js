@@ -30,7 +30,12 @@ export const DecodePreview = {
       </div>
       <div v-if="preview" class="preview-body">
         <p v-if="!preview.ok" class="reject-line">拒解：{{ preview.reason }}（{{ bytesText(preview.byte_len || preview.raw_len) }}）</p>
-        <template v-else>
+        <div v-if="preview.trailing" class="trailing-trace">
+          <p class="reject-line">尾随垃圾已拒吞，未并入 TLV 树与正式记录</p>
+          <p>帧后偏移 {{ preview.trailing.offset }} · 尾巴 {{ bytesText(preview.trailing.len) }}</p>
+          <pre class="json-block num">{{ preview.trailing.hex_preview }}<template v-if="preview.trailing.truncated">…</template></pre>
+        </div>
+        <template v-else-if="preview.ok">
           <p>版本 {{ preview.version }} · TLV {{ preview.tlv_count }} · 记录 {{ (preview.records || []).length }}</p>
           <ul class="tree-list">
             <li v-for="(node, idx) in preview.tree || []" :key="idx">
